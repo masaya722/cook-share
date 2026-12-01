@@ -28,6 +28,48 @@ function RemoveButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/** 並びの i 番目を、上（-1）か下（+1）の隣と入れ替える */
+function move<T>(list: T[], i: number, delta: -1 | 1): T[] {
+  const j = i + delta;
+  if (j < 0 || j >= list.length) return list;
+  const next = [...list];
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+}
+
+const moveButtonClass =
+  "pressable flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted disabled:opacity-30";
+
+/** 上へ・下へ。layout は 2 つのボタンの並べ方 */
+function MoveButtons({
+  index,
+  count,
+  onMove,
+  layout,
+}: {
+  index: number;
+  count: number;
+  onMove: (delta: -1 | 1) => void;
+  layout: "row" | "column";
+}) {
+  return (
+    <div className={`flex shrink-0 ${layout === "row" ? "flex-row" : "flex-col"}`}>
+      <button type="button" aria-label="上へ" disabled={index === 0} onClick={() => onMove(-1)} className={moveButtonClass}>
+        ↑
+      </button>
+      <button
+        type="button"
+        aria-label="下へ"
+        disabled={index === count - 1}
+        onClick={() => onMove(1)}
+        className={moveButtonClass}
+      >
+        ↓
+      </button>
+    </div>
+  );
+}
+
 export function RecipeForm({ initial, recipeId }: { initial: RecipeDraft; recipeId?: string }) {
   const router = useRouter();
   // 古い形式の材料（「ニンニク(微塵切り)」）は、開いた時点で食材と下ごしらえに分けておく
@@ -167,13 +209,21 @@ export function RecipeForm({ initial, recipeId }: { initial: RecipeDraft; recipe
               />
               <RemoveButton onClick={() => set("ingredients", draft.ingredients.filter((_, j) => j !== i))} />
             </div>
-            <input
-              className={`${inputClass} py-1.5 text-sm`}
-              placeholder="下ごしらえ（任意: みじん切り、薄切り など）"
-              aria-label="下ごしらえ"
-              value={ing.preparation ?? ""}
-              onChange={(e) => setIngredient(i, { preparation: e.target.value })}
-            />
+            <div className="flex items-center gap-2">
+              <input
+                className={`${inputClass} min-w-0 flex-1 py-1.5 text-sm`}
+                placeholder="下ごしらえ（任意: みじん切り、薄切り など）"
+                aria-label="下ごしらえ"
+                value={ing.preparation ?? ""}
+                onChange={(e) => setIngredient(i, { preparation: e.target.value })}
+              />
+              <MoveButtons
+                index={i}
+                count={draft.ingredients.length}
+                onMove={(delta) => set("ingredients", move(draft.ingredients, i, delta))}
+                layout="row"
+              />
+            </div>
           </div>
         ))}
         <button
@@ -195,6 +245,12 @@ export function RecipeForm({ initial, recipeId }: { initial: RecipeDraft; recipe
               rows={2}
               value={step}
               onChange={(e) => setStep(i, e.target.value)}
+            />
+            <MoveButtons
+              index={i}
+              count={draft.steps.length}
+              onMove={(delta) => set("steps", move(draft.steps, i, delta))}
+              layout="column"
             />
             <RemoveButton onClick={() => set("steps", draft.steps.filter((_, j) => j !== i))} />
           </div>

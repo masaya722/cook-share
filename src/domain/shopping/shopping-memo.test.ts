@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { DishId } from "../menu/meal";
 import { Ingredient } from "../recipe/ingredient";
 import { Recipe } from "../recipe/recipe";
 import { Servings } from "../recipe/servings";
-import { calendarDate } from "../shared/calendar-date";
-import { type DishToReflect, mergeMemoText, parseMemoLine, removeDoneLines, ShoppingMemo, toggleLine } from "./shopping-memo";
-
-const day = (d: string) => calendarDate(d);
+import { mergeMemoText, parseMemoLine, removeDoneLines, ShoppingMemo, toggleLine } from "./shopping-memo";
 
 const curry = Recipe.create({
   id: "curry",
@@ -14,21 +10,7 @@ const curry = Recipe.create({
   servings: Servings.of(2),
   ingredients: [Ingredient.of("豚ばら肉", "200g"), Ingredient.of("玉ねぎ", "1個"), Ingredient.of("塩", "少々")],
 });
-const soup = Recipe.create({
-  id: "soup",
-  title: "スープ",
-  servings: Servings.of(2),
-  ingredients: [Ingredient.of("玉ねぎ", "1/2個"), Ingredient.of("塩", "少々")],
-});
-
-const dish = (dishId: string, date: string, recipe: Recipe, servingsToCook = 2): DishToReflect => ({
-  dishId: dishId as DishId,
-  date: day(date),
-  recipe,
-  servingsToCook,
-});
-
-const memo = (text = "") => ShoppingMemo.reconstitute({ text, reflectedDishIds: [], version: 1 });
+const memo = (text = "") => ShoppingMemo.reconstitute({ text, version: 1 });
 
 describe("メモの行", () => {
   it("☐・☑ で始まる行はチェックできる行、それ以外は見出しや一言メモ", () => {
@@ -49,51 +31,49 @@ describe("メモの行", () => {
   });
 });
 
-describe("献立の材料を反映する", () => {
-  it("作る人数に合わせて合算し、見出しを付けて末尾に足す", () => {
-    const result = memo("☐ 牛乳").reflect([dish("d1", "2026-10-26", curry, 4), dish("d2", "2026-10-27", soup)], {
-      from: day("2026-10-26"),
-      to: day("2026-10-28"),
-    });
-    expect(result.text).toBe(
-      ["☐ 牛乳", "", "【10/26(月)〜10/28(水)の献立の材料】", "☐ 豚ばら肉 400g", "☐ 玉ねぎ 2と1/2個", "☐ 塩 少々"].join("\n"),
+describe("レシピの材料を入れる", () => {
+  it("作る人数に合わせて増減し、料理名の見出しを付けて末尾に足す", () => {
+    expect(memo("☐ 牛乳\n").addIngredientsOf(curry, 4).text).toBe(
+      ["☐ 牛乳", "", "【カレー（4人分）】", "☐ 豚ばら肉 400g", "☐ 玉ねぎ 2個", "☐ 塩 少々"].join("\n"),
     );
   });
 
-  it("1 日だけなら見出しの日付も 1 つ。メモが空なら見出しから始まる", () => {
-    const result = memo().reflect([dish("d1", "2026-10-26", soup)], { from: day("2026-10-26"), to: day("2026-10-26") });
-    expect(result.text.split("\n")[0]).toBe("【10/26(月)の献立の材料】");
+  it("メモが空なら見出しから始まる", () => {
+    expect(memo().addIngredientsOf(curry, 2).text.split("\n")[0]).toBe("【カレー（2人分）】");
   });
 
-  it("反映した品は覚えておき、2 回目は入れない", () => {
-    const range = { from: day("2026-10-26"), to: day("2026-10-28") };
-    const once = memo().reflect([dish("d1", "2026-10-26", curry)], range);
-    expect(once.isReflected("d1")).toBe(true);
-    const twice = once.reflect([dish("d1", "2026-10-26", curry), dish("d2", "2026-10-27", soup)], range);
-    expect(twice.text.match(/豚ばら肉/g)).toHaveLength(1);
-    expect(twice.text).toContain("☐ 玉ねぎ 1/2個");
+  it("同じ食材が何度か出てくるレシピでは、1 行にまとめて合算する", () => {
+    const recipe = Recipe.create({
+      id: "nikujaga",
+      title: "肉じゃが",
+      servings: Servings.of(2),
+      ingredients: [
+        Ingredient.of("しょうゆ", "大さじ1"),
+        Ingredient.of("牛肉", "200g"),
+        Ingredient.of("しょうゆ", "大さじ1/2"),
+      ],
+    });
+    expect(memo().addIngredientsOf(recipe, 2).text).toBe("【肉じゃが（2人分）】\n☐ しょうゆ 大さじ1と1/2\n☐ 牛肉 200g");
   });
 
-  it("まだ反映していない献立がなければ、そう伝える", () => {
-    const range = { from: day("2026-10-26"), to: day("2026-10-26") };
-    const once = memo().reflect([dish("d1", "2026-10-26", curry)], range);
-    expect(() => once.reflect([dish("d1", "2026-10-26", curry)], range)).toThrow("まだ反映していない献立はありません");
+  it("作る人数は 1 人以上の整数", () => {
+    expect(() => memo().addIngredientsOf(curry, 0)).toThrow("作る人数は 1 人以上にしてください");
+    expect(() => memo().addIngredientsOf(curry, 1.5)).toThrow("作る人数は 1 人以上にしてください");
   });
 
-  it("反映した後でメモを書き換えても、反映した品は覚えている", () => {
-    const range = { from: day("2026-10-26"), to: day("2026-10-26") };
-    const edited = memo().reflect([dish("d1", "2026-10-26", curry)], range).withText("全部消した");
-    expect(edited.isReflected("d1")).toBe(true);
+  it("材料のないレシピは入れられない", () => {
+    const empty = Recipe.create({ id: "x", title: "x", servings: Servings.assumed(), ingredients: [] });
+    expect(() => memo().addIngredientsOf(empty, 2)).toThrow("材料が登録されていません");
   });
 });
 
 describe("2 人の書き換えをまとめる", () => {
   const base = "☐ 牛肉\n☐ 卵";
 
-  it("妻が牛乳を足している間に、夫が献立の材料を反映した → どちらも残る", () => {
-    const server = `${base}\n\n【10/26(月)の献立の材料】\n☐ 玉ねぎ 1個`;
+  it("妻が牛乳を足している間に、夫がレシピの材料を入れた → どちらも残る", () => {
+    const server = `${base}\n\n【カレー（2人分）】\n☐ 玉ねぎ 1個`;
     const local = "☐ 牛肉\n☐ 卵\n☐ 牛乳";
-    expect(mergeMemoText(base, server, local)).toBe("☐ 牛肉\n☐ 卵\n☐ 牛乳\n\n【10/26(月)の献立の材料】\n☐ 玉ねぎ 1個");
+    expect(mergeMemoText(base, server, local)).toBe("☐ 牛肉\n☐ 卵\n☐ 牛乳\n\n【カレー（2人分）】\n☐ 玉ねぎ 1個");
   });
 
   it("相手がチェックした行も、手元で足した行も残る", () => {

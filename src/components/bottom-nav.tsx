@@ -14,12 +14,6 @@ const TABS = [
     ),
   },
   {
-    href: "/calendar",
-    label: "献立",
-    match: (p: string) => p.startsWith("/calendar"),
-    icon: <path d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5" />,
-  },
-  {
     href: "/shopping",
     label: "買い物",
     match: (p: string) => p.startsWith("/shopping"),

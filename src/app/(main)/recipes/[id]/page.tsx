@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AddToCalendarButton } from "@/components/add-to-calendar-button";
+import { AddToShopping } from "@/components/add-to-shopping";
 import { RecipeThumb } from "@/components/recipe-thumb";
 import { PageHeader, subtleButtonClass } from "@/components/ui";
 import { Servings } from "@/domain/recipe/servings";
@@ -50,31 +50,31 @@ export default async function RecipePage({ params }: { params: Promise<{ id: str
         ))}
       </div>
 
-      <div className="mt-4 flex gap-2">
-        <AddToCalendarButton recipeId={recipe.id} />
-        {recipe.source_url && /^https?:\/\//.test(recipe.source_url) && (
-          <a href={recipe.source_url} target="_blank" rel="noreferrer" className={subtleButtonClass}>
-            {recipe.source_type === "youtube" ? "動画を見る" : "元のページ"}
-          </a>
-        )}
-      </div>
+      {recipe.source_url && /^https?:\/\//.test(recipe.source_url) && (
+        <a href={recipe.source_url} target="_blank" rel="noreferrer" className={`${subtleButtonClass} mt-4`}>
+          {recipe.source_type === "youtube" ? "動画を見る" : "元のページ"}
+        </a>
+      )}
 
       <section className="mt-6">
         <h2 className="mb-2 text-lg font-bold">材料</h2>
         {recipe.ingredients.length === 0 ? (
           <p className="text-sm text-muted">未登録</p>
         ) : (
-          <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
-            {ingredients.map((ing, i) => (
-              <li key={i} className="flex justify-between gap-4 px-4 py-2.5">
-                <span>
-                  {ing.name}
-                  {ing.preparation && <span className="ml-1 text-sm text-muted">（{ing.preparation}）</span>}
-                </span>
-                <span className="shrink-0 text-muted">{ing.amount}</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <AddToShopping recipeId={recipe.id} />
+            <ul className="divide-y divide-border rounded-2xl border border-border bg-surface">
+              {ingredients.map((ing, i) => (
+                <li key={i} className="flex justify-between gap-4 px-4 py-2.5">
+                  <span>
+                    {ing.name}
+                    {ing.preparation && <span className="ml-1 text-sm text-muted">（{ing.preparation}）</span>}
+                  </span>
+                  <span className="shrink-0 text-muted">{ing.amount}</span>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
 

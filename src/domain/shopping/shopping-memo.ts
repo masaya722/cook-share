@@ -1,7 +1,5 @@
-import type { DishId } from "../menu/meal";
 import { Quantity } from "../recipe/quantity";
 import type { Recipe } from "../recipe/recipe";
-import { type CalendarDate, compareDates, dateLabel } from "../shared/calendar-date";
 import { DomainError } from "../shared/domain-error";
 
 /** チェックできる行の印。行の頭に付ける */
@@ -50,79 +48,56 @@ export function removeDoneLines(text: string): string {
   return kept.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "");
 }
 
-/** 献立の材料を反映するときに渡す品 */
-export type DishToReflect = {
-  dishId: DishId;
-  date: CalendarDate;
-  recipe: Recipe;
-  servingsToCook: number;
-};
-
 /**
  * 集約: 買い物メモ。家族で 1 枚だけの、自由に書けるメモ帳。
- * 献立の材料は「反映」したときだけメモに入る（自動では変わらない）。
+ * レシピの材料は、レシピの画面で「買い物リストに入れる」を押したときだけ入る。
  */
 export class ShoppingMemo {
   private constructor(
     readonly text: string,
-    private readonly reflected: ReadonlySet<string>,
     /** 保存されるたびに増える番号。2 人の書き換えがぶつかったかを見分けるのに使う */
     readonly version: number,
   ) {}
 
-  static reconstitute(props: { text: string; reflectedDishIds: readonly string[]; version: number }): ShoppingMemo {
-    return new ShoppingMemo(normalizeText(props.text), new Set(props.reflectedDishIds), props.version);
-  }
-
-  get reflectedDishIds(): string[] {
-    return [...this.reflected];
-  }
-
-  isReflected(dishId: string): boolean {
-    return this.reflected.has(dishId);
+  static reconstitute(props: { text: string; version: number }): ShoppingMemo {
+    return new ShoppingMemo(normalizeText(props.text), props.version);
   }
 
   withText(text: string): ShoppingMemo {
-    return new ShoppingMemo(normalizeText(text), this.reflected, this.version);
+    return new ShoppingMemo(normalizeText(text), this.version);
   }
 
   /** 保存した後の番号を持たせる */
   withVersion(version: number): ShoppingMemo {
-    return new ShoppingMemo(this.text, this.reflected, version);
+    return new ShoppingMemo(this.text, version);
   }
 
   /**
-   * 献立の材料を反映する。まだ反映していない品の材料を、作る人数に合わせて合算し、
-   * 見出しを付けてメモの末尾に足す。反映した品は覚えておき、2 回目は入れない。
+   * レシピの材料を、作る人数に合わせて増減し、料理名の見出しを付けてメモの末尾に足す。
+   * 同じ食材が何度か出てくるレシピでは、1 行にまとめて分量を合算する。
    */
-  reflect(dishes: readonly DishToReflect[], range: { from: CalendarDate; to: CalendarDate }): ShoppingMemo {
-    const targets = dishes.filter((d) => !this.reflected.has(d.dishId));
-    if (targets.length === 0) throw new DomainError("この期間に、まだ反映していない献立はありません");
-
-    // 同じ食材は 1 行にまとめ、最初に出てきた順に並べる
-    const groups = new Map<string, { name: string; quantities: Quantity[] }>();
-    for (const dish of [...targets].sort((a, b) => compareDates(a.date, b.date))) {
-      for (const ingredient of dish.recipe.ingredientsFor(dish.servingsToCook)) {
-        const group = groups.get(ingredient.food.key) ?? { name: ingredient.food.name, quantities: [] };
-        group.quantities.push(ingredient.quantity);
-        groups.set(ingredient.food.key, group);
-      }
+  addIngredientsOf(recipe: Recipe, servingsToCook: number): ShoppingMemo {
+    if (!Number.isInteger(servingsToCook) || servingsToCook < 1) {
+      throw new DomainError("作る人数は 1 人以上にしてください");
     }
-    const heading =
-      range.from === range.to
-        ? `【${dateLabel(range.from)}の献立の材料】`
-        : `【${dateLabel(range.from)}〜${dateLabel(range.to)}の献立の材料】`;
+    if (recipe.ingredients.length === 0) throw new DomainError("このレシピには材料が登録されていません");
+
+    const groups = new Map<string, { name: string; quantities: Quantity[] }>();
+    for (const ingredient of recipe.ingredientsFor(servingsToCook)) {
+      const group = groups.get(ingredient.food.key) ?? { name: ingredient.food.name, quantities: [] };
+      group.quantities.push(ingredient.quantity);
+      groups.set(ingredient.food.key, group);
+    }
     const block = [
-      heading,
+      `【${recipe.title}（${servingsToCook}人分）】`,
       ...[...groups.values()].map((g) => {
         const quantity = Quantity.sumText(g.quantities);
         return `${OPEN_BOX} ${g.name}${quantity ? ` ${quantity}` : ""}`;
       }),
-    ];
+    ].join("\n");
 
     const body = this.text.replace(/\n+$/, "");
-    const text = body ? `${body}\n\n${block.join("\n")}` : block.join("\n");
-    return new ShoppingMemo(text, new Set([...this.reflected, ...targets.map((d) => d.dishId)]), this.version);
+    return this.withText(body ? `${body}\n\n${block}` : block);
   }
 }
 

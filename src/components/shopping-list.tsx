@@ -3,11 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   openShoppingMemoAction,
-  reflectMenuIngredientsAction,
   saveShoppingMemoAction,
   type ShoppingMemoView,
 } from "@/app/actions";
-import { addDays, type CalendarDate } from "@/domain/shared/calendar-date";
 import {
   memoLines,
   mergeMemoText,
@@ -18,9 +16,7 @@ import {
   toggleLine,
 } from "@/domain/shopping/shopping-memo";
 import { createClient } from "@/lib/supabase/client";
-import { useToday } from "@/lib/use-today";
 import { ShoppingRowsSkeleton } from "./skeletons";
-import { Spinner, subtleButtonClass } from "./ui";
 
 // タブを行き来したときに前回の内容をすぐ出すための、端末内だけのキャッシュ
 let cache: ShoppingMemoView | null = null;
@@ -28,28 +24,17 @@ let cache: ShoppingMemoView | null = null;
 const SAVE_FAILED = "保存できませんでした。通信状況を確認してください";
 const SAVE_DELAY_MS = 800;
 
-/** 献立の材料を反映する期間 */
-const RANGES = [
-  { label: "今日", from: 0, to: 0 },
-  { label: "明日", from: 1, to: 1 },
-  { label: "3日分", from: 0, to: 2 },
-  { label: "1週間", from: 0, to: 6 },
-];
-
 /**
  * 買い物メモ。家族で 1 枚の、自由に書けるメモ帳。
  * いつでも書けて、行頭の ☐ をタップすると ☑ に切り替わる。
  * 書いた内容は少し待ってから自動で保存する。相手の保存とぶつかったら、行単位でまとめる。
  */
 export function ShoppingList() {
-  const today = useToday() as CalendarDate | null;
   // 最後にサーバーとそろえた内容（2 人の書き換えをまとめるときの「元」）
   const [base, setBase] = useState<ShoppingMemoView | null>(cache);
   const [text, setText] = useState(cache?.text ?? "");
   const [status, setStatus] = useState<"saved" | "saving" | "merged">("saved");
   const [error, setError] = useState<string | null>(null);
-  const [reflecting, setReflecting] = useState<string | null>(null);
-  const [showRanges, setShowRanges] = useState(false);
 
   // 非同期の処理から最新の値を読むための控え
   const latest = useRef({ base, text });
@@ -160,23 +145,6 @@ export function ShoppingList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function reflect(range: (typeof RANGES)[number]) {
-    if (!today) return;
-    setShowRanges(false);
-    setReflecting(range.label);
-    setError(null);
-    // 書きかけを先に保存してから反映する
-    await save();
-    const result = await reflectMenuIngredientsAction({
-      from: addDays(today, range.from),
-      to: addDays(today, range.to),
-    }).catch(() => ({ ok: false, error: SAVE_FAILED }) as const);
-    setReflecting(null);
-    if (!result.ok) return setError(result.error);
-    sync({ base: result.value, text: result.value.text });
-    setStatus("saved");
-  }
-
   const hasDone = memoLines(text).some((l) => {
     const line = parseMemoLine(l);
     return line.kind === "check" && line.done;
@@ -184,36 +152,7 @@ export function ShoppingList() {
 
   return (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <button className={subtleButtonClass} onClick={() => setShowRanges(!showRanges)} disabled={!!reflecting}>
-          {reflecting ? (
-            <>
-              <Spinner /> {reflecting}の材料を反映中…
-            </>
-          ) : (
-            "🍳 献立の材料を反映"
-          )}
-        </button>
-        <span className="shrink-0 text-right text-xs text-muted" aria-live="polite">
-          {status === "saving" ? "保存中…" : status === "merged" ? "まとめて保存" : base ? "保存済み ✓" : ""}
-        </span>
-      </div>
-      {showRanges && (
-        <div className="mt-2 rounded-2xl border border-border bg-surface p-3">
-          <p className="mb-2 text-xs text-muted">
-            選んだ期間の献立のうち、まだ反映していない品の材料を、作る人数に合わせてメモの末尾に足します
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {RANGES.map((r) => (
-              <button key={r.label} className={subtleButtonClass} onClick={() => void reflect(r)}>
-                {r.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {error && <p className="mt-3 rounded-xl bg-accent-soft px-4 py-3 text-sm">{error}</p>}
+      {error && <p className="mb-3 rounded-xl bg-accent-soft px-4 py-3 text-sm">{error}</p>}
 
       {base === null && !error ? (
         <ShoppingRowsSkeleton />
@@ -221,6 +160,7 @@ export function ShoppingList() {
         <MemoEditor
           text={text}
           hasDone={hasDone}
+          status={status === "saving" ? "保存中…" : status === "merged" ? "まとめて保存" : base ? "保存済み ✓" : ""}
           onChange={(t) => edit(t)}
           onToggle={(i) => edit(toggleLine(text, i), 300)}
           onRemoveDone={() => edit(removeDoneLines(text), 0)}
@@ -242,6 +182,7 @@ const memoTextClass = "px-4 pt-3 pb-8 text-base leading-8 whitespace-pre-wrap wr
 function MemoEditor({
   text,
   hasDone,
+  status,
   onChange,
   onToggle,
   onRemoveDone,
@@ -249,6 +190,8 @@ function MemoEditor({
 }: {
   text: string;
   hasDone: boolean;
+  /** 保存の様子（保存中… など） */
+  status: string;
   onChange: (text: string) => void;
   onToggle: (index: number) => void;
   onRemoveDone: () => void;
@@ -296,8 +239,8 @@ function MemoEditor({
   }
 
   return (
-    <div className="mt-3 rounded-2xl border border-border bg-surface">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+    <div className="rounded-2xl border border-border bg-surface">
+      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <button
           type="button"
           // ボタンを押してもカーソルが入力欄から外れないようにする
@@ -307,6 +250,9 @@ function MemoEditor({
         >
           {OPEN_BOX} チェック
         </button>
+        <span className="flex-1 text-right text-xs text-muted" aria-live="polite">
+          {status}
+        </span>
         {hasDone && (
           <button
             type="button"

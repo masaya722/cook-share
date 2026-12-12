@@ -2,8 +2,6 @@
 
 import { refresh } from "next/cache";
 import * as useCases from "@/application/use-cases";
-import type { MealTime } from "@/domain/menu/meal";
-import { calendarDate } from "@/domain/shared/calendar-date";
 import { DomainError } from "@/domain/shared/domain-error";
 import { recipeFromDraft } from "@/infrastructure/recipe-mapper";
 import { SupabaseStore } from "@/infrastructure/supabase-store";
@@ -12,8 +10,6 @@ import { createClient } from "@/lib/supabase/server";
 
 /** 画面に返す結果。ドメインのルール違反はメッセージとして返し、それ以外は例外のまま */
 export type ActionResult<T = void> = { ok: true; value: T } | { ok: false; error: string };
-
-const MEAL_TIMES: MealTime[] = ["breakfast", "lunch", "dinner"];
 
 /** Server Actions は URL を知っていれば直接呼べるので、毎回ログインを確かめる（家族かどうかは RLS が守る） */
 async function storeForSignedInUser() {
@@ -34,49 +30,7 @@ async function run<T>(fn: (store: SupabaseStore) => Promise<T>): Promise<ActionR
   }
 }
 
-function mealTime(value: string): MealTime {
-  if (!MEAL_TIMES.includes(value as MealTime)) throw new DomainError("食事区分が正しくありません");
-  return value as MealTime;
-}
-
 const newId = () => crypto.randomUUID();
-
-type MealSlot = { date: string; mealTime: string };
-const slot = (input: MealSlot) => ({ date: calendarDate(input.date), mealTime: mealTime(input.mealTime) });
-
-export async function planDishAction(input: MealSlot & { recipeId: string; servingsToCook?: number }) {
-  return run((store) =>
-    useCases.planDish(store, { ...slot(input), recipeId: input.recipeId, servingsToCook: input.servingsToCook }, newId),
-  );
-}
-
-export async function removeDishAction(dishId: string) {
-  return run((store) => useCases.removeDish(store, dishId));
-}
-
-export async function changeServingsAction(dishId: string, servingsToCook: number) {
-  return run((store) => useCases.changeServings(store, dishId, servingsToCook));
-}
-
-export async function markEatingOutAction(input: MealSlot) {
-  return run((store) => useCases.markEatingOut(store, slot(input), newId));
-}
-
-export async function cancelEatingOutAction(input: MealSlot) {
-  return run((store) => useCases.cancelEatingOut(store, slot(input)));
-}
-
-export async function addLeftoverAction(input: MealSlot & { sourceDishId: string }) {
-  return run((store) => useCases.addLeftover(store, { ...slot(input), sourceDishId: input.sourceDishId }, newId));
-}
-
-export async function removeLeftoverAction(input: MealSlot & { sourceDishId: string }) {
-  return run((store) => useCases.removeLeftover(store, { ...slot(input), sourceDishId: input.sourceDishId }));
-}
-
-export async function upcomingUsesOfRecipeAction(recipeId: string, today: string) {
-  return run((store) => useCases.upcomingUsesOfRecipe(store, recipeId, calendarDate(today)));
-}
 
 /** レシピを保存する。画面の入力はドメインのレシピに変換する時点でルールを確かめる */
 export async function saveRecipeAction(input: { id?: string; draft: RecipeDraft }): Promise<ActionResult<string>> {
@@ -119,9 +73,9 @@ export async function saveShoppingMemoAction(input: {
   });
 }
 
-/** 期間内の献立の材料を、まだ反映していない品の分だけメモに反映する */
-export async function reflectMenuIngredientsAction(input: { from: string; to: string }): Promise<ActionResult<ShoppingMemoView>> {
-  return run(async (store) =>
-    toView(await useCases.reflectMenuIngredients(store, { from: calendarDate(input.from), to: calendarDate(input.to) })),
-  );
+/** レシピの材料を、作る人数に合わせて買い物メモに入れる */
+export async function addRecipeToShoppingMemoAction(input: { recipeId: string; servingsToCook: number }) {
+  return run(async (store) => {
+    await useCases.addRecipeToShoppingMemo(store, input);
+  });
 }

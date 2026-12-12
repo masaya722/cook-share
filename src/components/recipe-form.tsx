@@ -2,11 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { deleteRecipeAction, saveRecipeAction, upcomingUsesOfRecipeAction } from "@/app/actions";
-import { MEAL_TIME_LABELS } from "@/domain/menu/meal";
-import { formatShort, today } from "@/lib/date";
+import { deleteRecipeAction, saveRecipeAction } from "@/app/actions";
 import { normalizeIngredientRows } from "@/infrastructure/recipe-mapper";
-import { invalidateMeals } from "@/lib/meals";
 import type { IngredientRow, RecipeDraft } from "@/lib/types";
 import { ServingsStepper } from "./servings-stepper";
 import { Spinner, buttonClass, inputClass, subtleButtonClass } from "./ui";
@@ -115,23 +112,10 @@ export function RecipeForm({ initial, recipeId }: { initial: RecipeDraft; recipe
   }
 
   async function onDelete() {
-    if (!recipeId) return;
+    if (!recipeId || !confirm("このレシピを削除しますか？")) return;
     setSaving(true);
     setDeleting(true);
-    // R5: 今日以降の献立で使っていれば、どの日かを見せてから確認する
-    const uses = await upcomingUsesOfRecipeAction(recipeId, today()).catch(() => null);
-    const upcoming =
-      uses?.ok && uses.value.length > 0
-        ? `${uses.value.map((u) => `${formatShort(u.date)} ${MEAL_TIME_LABELS[u.mealTime]}`).join("、")} の献立に入っています。\n`
-        : "";
-    if (!confirm(`${upcoming}このレシピを削除しますか？献立と買い物リストからも消えます`)) {
-      setSaving(false);
-      setDeleting(false);
-      return;
-    }
-    // 献立からも消え、まだ買っていない材料は買い物リストからも消える
     const result = await deleteRecipeAction(recipeId);
-    invalidateMeals();
     if (!result.ok) {
       setError(result.error);
       setSaving(false);

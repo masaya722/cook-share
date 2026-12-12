@@ -5,7 +5,7 @@ import { Source } from "./source";
 
 export type RecipeId = string & { readonly __brand: "RecipeId" };
 
-/** レシピの中身のうち、献立や買い物の計算には使わないもの */
+/** レシピの中身のうち、買い物の計算には使わないもの */
 export type RecipeContent = {
   readonly description: string | null;
   readonly cookTime: string | null;

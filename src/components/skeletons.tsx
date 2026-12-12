@@ -57,29 +57,9 @@ export function FormSkeleton({ title }: { title: string }) {
   );
 }
 
-export function CalendarSkeleton() {
-  return (
-    <>
-      <div className="mb-3 flex items-center justify-between">
-        <Skeleton className="h-9 w-20 rounded-full" />
-        <Skeleton className="h-5 w-40" />
-        <Skeleton className="h-9 w-20 rounded-full" />
-      </div>
-      <ul className="flex flex-col gap-2">
-        {Array.from({ length: 7 }, (_, i) => (
-          <li key={i} className="flex items-center justify-between rounded-2xl border border-border bg-surface p-3">
-            <Skeleton className="h-5 w-20" />
-            <Skeleton className="h-6 w-36 rounded-full" />
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
 export function ShoppingRowsSkeleton() {
   return (
-    <div className="mt-5 flex flex-col divide-y divide-border rounded-2xl border border-border bg-surface">
+    <div className="flex flex-col divide-y divide-border rounded-2xl border border-border bg-surface">
       {Array.from({ length: 6 }, (_, i) => (
         <div key={i} className="flex items-center gap-3 px-4 py-3.5">
           <Skeleton className="h-5 w-5 rounded-md" />
@@ -88,23 +68,5 @@ export function ShoppingRowsSkeleton() {
         </div>
       ))}
     </div>
-  );
-}
-
-export function ShoppingSkeleton() {
-  return (
-    <>
-      <div className="flex gap-2">
-        <Skeleton className="h-11 flex-[3]" />
-        <Skeleton className="h-11 flex-[2]" />
-        <Skeleton className="h-10 w-12 rounded-full" />
-      </div>
-      <div className="mt-4 flex gap-2">
-        {Array.from({ length: 4 }, (_, i) => (
-          <Skeleton key={i} className="h-9 w-16 rounded-full" />
-        ))}
-      </div>
-      <ShoppingRowsSkeleton />
-    </>
   );
 }

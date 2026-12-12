@@ -25,7 +25,7 @@ function sourceOfSavedRow(kind: RecipeRow["source_type"], url: string | null): S
   }
 }
 
-/** DB の行をドメインのレシピに変換する。献立や買い物の計算だけなら、中身（作り方など）は無くてもよい */
+/** DB の行をドメインのレシピに変換する。買い物の計算だけなら、中身（作り方など）は無くてもよい */
 export function toDomainRecipe(
   row: Pick<RecipeRow, "id" | "title" | "servings" | "ingredients"> & Partial<RecipeRow>,
 ): Recipe {

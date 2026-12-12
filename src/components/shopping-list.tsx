@@ -9,7 +9,6 @@ import {
 } from "@/app/actions";
 import { addDays, type CalendarDate } from "@/domain/shared/calendar-date";
 import {
-  DONE_BOX,
   memoLines,
   mergeMemoText,
   normalizeText,
@@ -29,17 +28,6 @@ let cache: ShoppingMemoView | null = null;
 const SAVE_FAILED = "保存できませんでした。通信状況を確認してください";
 const SAVE_DELAY_MS = 800;
 
-type Mode = "write" | "shop";
-const MODE_KEY = "shopping-memo-mode";
-
-function readMode(): Mode {
-  try {
-    return localStorage.getItem(MODE_KEY) === "shop" ? "shop" : "write";
-  } catch {
-    return "write";
-  }
-}
-
 /** 献立の材料を反映する期間 */
 const RANGES = [
   { label: "今日", from: 0, to: 0 },
@@ -50,7 +38,7 @@ const RANGES = [
 
 /**
  * 買い物メモ。家族で 1 枚の、自由に書けるメモ帳。
- * 「書く」では普通のメモ帳として書き、「買い物中」では行をタップして ☐ ↔ ☑ を切り替える。
+ * いつでも書けて、行頭の ☐ をタップすると ☑ に切り替わる。
  * 書いた内容は少し待ってから自動で保存する。相手の保存とぶつかったら、行単位でまとめる。
  */
 export function ShoppingList() {
@@ -58,7 +46,6 @@ export function ShoppingList() {
   // 最後にサーバーとそろえた内容（2 人の書き換えをまとめるときの「元」）
   const [base, setBase] = useState<ShoppingMemoView | null>(cache);
   const [text, setText] = useState(cache?.text ?? "");
-  const [mode, setMode] = useState<Mode>("write");
   const [status, setStatus] = useState<"saved" | "saving" | "merged">("saved");
   const [error, setError] = useState<string | null>(null);
   const [reflecting, setReflecting] = useState<string | null>(null);
@@ -77,12 +64,6 @@ export function ShoppingList() {
     }
     if (next.text !== undefined) setText(next.text);
   }
-
-  // 前回選んだモード（書く / 買い物中）を端末ごとに覚えておく
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- 端末に保存した設定はブラウザでしか読めない
-    setMode(readMode());
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -196,15 +177,6 @@ export function ShoppingList() {
     setStatus("saved");
   }
 
-  function changeMode(next: Mode) {
-    setMode(next);
-    try {
-      localStorage.setItem(MODE_KEY, next);
-    } catch {
-      // 保存できなくても切り替えは効く
-    }
-  }
-
   const hasDone = memoLines(text).some((l) => {
     const line = parseMemoLine(l);
     return line.kind === "check" && line.done;
@@ -212,29 +184,7 @@ export function ShoppingList() {
 
   return (
     <>
-      <div className="flex items-center gap-2">
-        <div className="flex flex-1 rounded-full bg-border/60 p-1 text-sm">
-          {(
-            [
-              ["write", "✏️ 書く"],
-              ["shop", "🛒 買い物中"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => changeMode(key)}
-              className={`pressable flex-1 rounded-full py-1.5 ${mode === key ? "bg-surface font-semibold shadow-sm" : "text-muted"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <span className="w-16 shrink-0 text-right text-xs text-muted" aria-live="polite">
-          {status === "saving" ? "保存中…" : status === "merged" ? "まとめて保存" : base ? "保存済み ✓" : ""}
-        </span>
-      </div>
-
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="flex items-center justify-between gap-2">
         <button className={subtleButtonClass} onClick={() => setShowRanges(!showRanges)} disabled={!!reflecting}>
           {reflecting ? (
             <>
@@ -244,11 +194,9 @@ export function ShoppingList() {
             "🍳 献立の材料を反映"
           )}
         </button>
-        {mode === "shop" && (
-          <button className={subtleButtonClass} onClick={() => edit(removeDoneLines(text), 0)} disabled={!hasDone}>
-            ☑ を消す
-          </button>
-        )}
+        <span className="shrink-0 text-right text-xs text-muted" aria-live="polite">
+          {status === "saving" ? "保存中…" : status === "merged" ? "まとめて保存" : base ? "保存済み ✓" : ""}
+        </span>
       </div>
       {showRanges && (
         <div className="mt-2 rounded-2xl border border-border bg-surface p-3">
@@ -269,35 +217,51 @@ export function ShoppingList() {
 
       {base === null && !error ? (
         <ShoppingRowsSkeleton />
-      ) : mode === "write" ? (
-        <MemoEditor text={text} onChange={(t) => edit(t)} onBlur={() => void save()} />
       ) : (
-        <ShoppingView text={text} onToggle={(i) => edit(toggleLine(text, i), 300)} />
+        <MemoEditor
+          text={text}
+          hasDone={hasDone}
+          onChange={(t) => edit(t)}
+          onToggle={(i) => edit(toggleLine(text, i), 300)}
+          onRemoveDone={() => edit(removeDoneLines(text), 0)}
+          onBlur={() => void save()}
+        />
       )}
     </>
   );
 }
 
+// 入力欄と、その上に重ねる写しで、文字の折り返しがずれないように同じ見た目にする
+const memoTextClass = "px-4 pt-3 pb-8 text-base leading-8 whitespace-pre-wrap wrap-break-word";
+
 /**
- * 書く: 普通のメモ帳。☐ の行で Enter を押すと次の行にも ☐ が付き、空の ☐ 行で Enter を押すと ☐ が外れる。
+ * 普通のメモ帳。☐ の行で Enter を押すと次の行にも ☐ が付き、空の ☐ 行で Enter を押すと ☐ が外れる。
+ * 同じ文章の透明な写しを入力欄に重ね、☐ の上だけをボタンにして、キーボードを出さずにチェックできるようにする。
+ * 入力欄の高さも、この写しの高さに合わせて伸びる。
  */
-function MemoEditor({ text, onChange, onBlur }: { text: string; onChange: (text: string) => void; onBlur: () => void }) {
+function MemoEditor({
+  text,
+  hasDone,
+  onChange,
+  onToggle,
+  onRemoveDone,
+  onBlur,
+}: {
+  text: string;
+  hasDone: boolean;
+  onChange: (text: string) => void;
+  onToggle: (index: number) => void;
+  onRemoveDone: () => void;
+  onBlur: () => void;
+}) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<number | null>(null);
 
-  // 書いた量に合わせて高さを伸ばし、☐ を足したときのカーソルの位置を戻す
+  // 文章を差し替えるとカーソルが末尾に飛ぶので、元の位置に戻す
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    // 測り直す間だけ入力欄が縮んでページが短くなり、画面が上に飛ぶので、スクロールの位置を戻す
-    const scrollY = window.scrollY;
-    el.style.height = "auto";
-    el.style.height = `${Math.max(el.scrollHeight, 240)}px`;
-    window.scrollTo({ top: scrollY });
-    if (caret.current !== null) {
-      el.setSelectionRange(caret.current, caret.current);
-      caret.current = null;
-    }
+    if (caret.current === null) return;
+    ref.current?.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
   }, [text]);
 
   /** カーソルのある行の範囲 */
@@ -324,9 +288,16 @@ function MemoEditor({ text, onChange, onBlur }: { text: string; onChange: (text:
     el.focus();
   }
 
+  function toggleDone(index: number) {
+    const el = ref.current;
+    // 書いている途中でチェックしても、続きから書けるようにする
+    if (el && document.activeElement === el) caret.current = el.selectionStart;
+    onToggle(index);
+  }
+
   return (
     <div className="mt-3 rounded-2xl border border-border bg-surface">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
         <button
           type="button"
           // ボタンを押してもカーソルが入力欄から外れないようにする
@@ -336,72 +307,76 @@ function MemoEditor({ text, onChange, onBlur }: { text: string; onChange: (text:
         >
           {OPEN_BOX} チェック
         </button>
-        <span className="text-xs text-muted">{OPEN_BOX} を付けた行は「買い物中」でチェックできます</span>
+        {hasDone && (
+          <button
+            type="button"
+            onClick={onRemoveDone}
+            className="pressable shrink-0 rounded-lg border border-border px-3 py-1 text-sm whitespace-nowrap"
+          >
+            ☑ を消す
+          </button>
+        )}
       </div>
-      <textarea
-        ref={ref}
-        value={text}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={onBlur}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-          const el = e.currentTarget;
-          if (el.selectionStart !== el.selectionEnd) return;
-          const { start, end, line } = currentLine(el);
-          const parsed = parseMemoLine(line);
-          if (parsed.kind !== "check") return;
-          e.preventDefault();
-          if (!parsed.text.trim()) {
-            // 中身のない ☐ 行で Enter を押したら、☐ を外してチェックリストを終える
-            replace(el, start, end, "", start);
-          } else {
-            const insert = `\n${OPEN_BOX} `;
-            replace(el, el.selectionStart, el.selectionStart, insert, el.selectionStart + insert.length);
-          }
-        }}
-        aria-label="買い物メモ"
-        className="block min-h-60 w-full resize-none rounded-b-2xl bg-transparent px-4 py-3 leading-7 outline-none"
-      />
+      <div className="grid min-h-60">
+        <textarea
+          ref={ref}
+          value={text}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            const el = e.currentTarget;
+            if (el.selectionStart !== el.selectionEnd) return;
+            const { start, end, line } = currentLine(el);
+            const parsed = parseMemoLine(line);
+            if (parsed.kind !== "check") return;
+            e.preventDefault();
+            if (!parsed.text.trim()) {
+              // 中身のない ☐ 行で Enter を押したら、☐ を外してチェックリストを終える
+              replace(el, start, end, "", start);
+            } else {
+              const insert = `\n${OPEN_BOX} `;
+              replace(el, el.selectionStart, el.selectionStart, insert, el.selectionStart + insert.length);
+            }
+          }}
+          aria-label="買い物メモ"
+          className={`${memoTextClass} col-start-1 row-start-1 block w-full resize-none overflow-hidden rounded-b-2xl bg-transparent outline-none`}
+        />
+        <div className={`${memoTextClass} memo-overlay pointer-events-none col-start-1 row-start-1 min-w-0 text-transparent`}>
+          {memoLines(text).map((raw, i) => (
+            <MemoOverlayLine key={i} raw={raw} onToggle={() => toggleDone(i)} />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
 
-/** 買い物中: キーボードを出さずに、行をタップして ☐ ↔ ☑ を切り替える */
-function ShoppingView({ text, onToggle }: { text: string; onToggle: (index: number) => void }) {
-  const lines = memoLines(text);
-  if (!text.trim()) {
-    return <p className="mt-10 text-center text-sm text-muted">メモは空です。「書く」で書き足してください</p>;
-  }
+/** 入力欄に重ねる写しの 1 行。☐ の上だけ押せて、チェック済みの行は薄く取り消し線を引く */
+function MemoOverlayLine({ raw, onToggle }: { raw: string; onToggle: () => void }) {
+  const line = parseMemoLine(raw);
+  // 空行も 1 行分の高さを持たせる
+  if (line.kind === "text") return <div>{raw || "\u200b"}</div>;
+  const box = raw.length - raw.trimStart().length;
+  const rest = raw.slice(box + 1);
   return (
-    <ul className="mt-3 rounded-2xl border border-border bg-surface py-1">
-      {lines.map((raw, i) => {
-        const line = parseMemoLine(raw);
-        if (line.kind === "text") {
-          return raw.trim() ? (
-            <li key={i} className="px-4 pt-3 pb-1 text-sm font-bold text-muted break-all">
-              {line.text}
-            </li>
-          ) : (
-            <li key={i} className="h-3" aria-hidden />
-          );
-        }
-        return (
-          <li key={i}>
-            <button
-              onClick={() => onToggle(i)}
-              className="pressable flex w-full items-start gap-3 px-4 py-2.5 text-left"
-              aria-pressed={line.done}
-            >
-              <span className={`text-xl leading-6 ${line.done ? "text-accent" : "text-muted"}`}>
-                {line.done ? DONE_BOX : OPEN_BOX}
-              </span>
-              <span className={`flex-1 leading-6 break-all ${line.done ? "text-muted line-through" : ""}`}>
-                {line.text}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <div>
+      {raw.slice(0, box)}
+      <span className="relative">
+        {raw[box]}
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={line.done}
+          aria-label={line.text}
+          // 押してもキーボードが出たり閉じたりしないようにする
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onToggle}
+          className="pointer-events-auto absolute -inset-y-1 -left-4 -right-2"
+        />
+      </span>
+      {rest.slice(0, rest.length - line.text.length)}
+      <span className={line.done ? "bg-surface/60 line-through decoration-muted" : ""}>{line.text}</span>
+    </div>
   );
 }

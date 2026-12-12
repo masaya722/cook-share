@@ -55,6 +55,13 @@ select {
   font-size: 16px;
 }
 
+/* iOS Safari は textarea の内側の左右に 3px の余白を足すので、重ねる写しの折り返しをそろえる */
+@supports (-webkit-touch-callout: none) {
+  .memo-overlay {
+    padding-inline: calc(1rem + 3px);
+  }
+}
+
 /* 押した瞬間に少し縮んで暗くなる。押したことが指先で分かるように */
 .pressable {
   transition:
